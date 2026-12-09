@@ -1,0 +1,5 @@
+# Optional dependencies if you also want to run the Streamlit dashboard locally
+-r requirements.txt
+streamlit>=1.38.0
+folium>=0.17.0
+streamlit-folium>=0.22.0

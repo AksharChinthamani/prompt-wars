@@ -1,0 +1,45 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - AEGIS_MOCK_MODE=${AEGIS_MOCK_MODE:-true}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      - OPENWEATHER_API_KEY=${OPENWEATHER_API_KEY:-}
+      - OPENROUTESERVICE_API_KEY=${OPENROUTESERVICE_API_KEY:-}
+      - REDIS_URL=redis://redis:6379/0
+      - SIMULATION_TICK_SECONDS=${SIMULATION_TICK_SECONDS:-5.0}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  streamlit:
+    build: .
+    restart: unless-stopped
+    command: ["streamlit", "run", "frontend/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    ports:
+      - "8501:8501"
+    environment:
+      - AEGIS_API_URL=http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy

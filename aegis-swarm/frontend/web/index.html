@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aegis Swarm | Emergency Relief Logistics</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080d18;
+      --panel: #0e1626;
+      --card: #131d31;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Dark OSM filter (zero CartoDB / zero API key) */
+    .dark-osm-tiles {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%) saturate(80%);
+    }
+
+    header {
+      height: 56px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: #0a101e;
+      z-index: 1000;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 13px; color: #020617;
+    }
+    .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.02em; }
+    .brand span { font-size: 11px; color: var(--muted); display: block; }
+
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.65);
+      color: var(--text);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .dot.live { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+
+    .voice-group {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: rgba(30, 41, 59, 0.55); border: 1px solid var(--border);
+      border-radius: 9px; padding: 2px 4px;
+    }
+    .voice-group select {
+      width: auto; margin: 0; padding: 3px 6px; font-size: 11px;
+      background: transparent; border: none; color: var(--muted); cursor: pointer;
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 300px 1fr 370px;
+      min-height: 0;
+    }
+    aside.left-panel, aside.right-panel {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    aside.right-panel { border-right: none; border-left: 1px solid var(--border); }
+
+    .section-title {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 8px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+    select, input[type="number"], input[type="text"] {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: #09101f; color: var(--text);
+      font-size: 12.5px; margin-bottom: 9px; outline: none;
+    }
+    select:focus, input:focus { border-color: var(--cyan); }
+    .supply-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    .btn {
+      width: 100%; padding: 9px 12px; border-radius: 8px; border: none;
+      font-weight: 600; font-size: 12.5px; cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: #0ea5e9; color: #020617; font-weight: 700; }
+    .btn-success { background: #10b981; color: #022c22; font-weight: 700; }
+    .btn-danger { background: #ef4444; color: #fff; font-weight: 700; }
+    .btn-ghost { background: rgba(30, 41, 59, 0.7); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: 5.5px 10px; font-size: 11.5px; width: auto; }
+    .btn-active { border-color: var(--cyan) !important; color: var(--cyan) !important; background: rgba(56, 189, 248, 0.14) !important; }
+
+    /* Asset Cards */
+    .unit-card {
+      border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border); background: #0b1322;
+      margin-bottom: 8px;
+    }
+    .unit-card:last-child { margin-bottom: 0; }
+    .unit-img-wrap { position: relative; height: 84px; overflow: hidden; }
+    .unit-img-wrap img { width: 100%; height: 100%; object-fit: cover; filter: brightness(0.88); }
+    .unit-overlay {
+      position: absolute; inset: 0;
+      background: linear-gradient(to top, rgba(8, 13, 24, 0.92) 10%, transparent 75%);
+      display: flex; align-items: flex-end; justify-content: space-between;
+      padding: 7px 9px;
+    }
+    .unit-title { font-size: 12px; font-weight: 700; }
+    .unit-body { padding: 7px 9px; font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; }
+
+    /* Center Map Stage */
+    .center-stage { position: relative; display: flex; flex-direction: column; min-height: 0; }
+    .top-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 14px; background: #0c1424; border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .steps-wrap { display: flex; align-items: center; gap: 6px; }
+    .step-chip {
+      padding: 4px 9px; border-radius: 7px; font-size: 11px; font-weight: 600;
+      background: rgba(30, 41, 59, 0.5); border: 1px solid var(--border); color: var(--muted);
+      white-space: nowrap;
+    }
+    .step-chip.done { border-color: rgba(16, 185, 129, 0.5); color: var(--emerald); background: rgba(16, 185, 129, 0.1); }
+    .step-chip.waiting { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, 0.14); }
+    .step-chip.active { border-color: var(--cyan); color: var(--cyan); background: rgba(56, 189, 248, 0.14); }
+
+    .map-switcher { display: flex; gap: 5px; }
+
+    .kpi-strip {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      padding: 9px 14px; background: #090f1d; border-bottom: 1px solid var(--border);
+    }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 7px 11px; }
+    .kpi .k-label { font-size: 10px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+    .kpi .k-val { font-size: 14.5px; font-weight: 700; margin-top: 2px; font-family: 'JetBrains Mono', monospace; }
+
+    #map { flex: 1; width: 100%; background: #0b1322; }
+
+    .floating-banner {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 900; width: min(540px, 92%);
+      background: rgba(14, 22, 38, 0.96); border: 1px solid rgba(245, 158, 11, 0.55);
+      border-radius: 12px; padding: 13px 15px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65); backdrop-filter: blur(12px);
+      display: none;
+    }
+    .floating-banner.show { display: block; }
+    .floating-banner h3 { font-size: 13px; margin-bottom: 4px; }
+    .floating-banner p { font-size: 12px; color: var(--muted); margin-bottom: 10px; line-height: 1.45; }
+    .banner-actions { display: flex; gap: 8px; }
+
+    /* Team Comms Chat */
+    .transcript-list {
+      flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding-right: 4px;
+    }
+    .msg {
+      padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); border-left: 3px solid var(--cyan);
+      background: var(--card); font-size: 12.5px; line-height: 1.5;
+    }
+    .msg.warning { border-left-color: var(--amber); background: rgba(45, 32, 12, 0.45); }
+    .msg.critical { border-left-color: var(--red); background: rgba(52, 16, 22, 0.52); }
+    .msg.success { border-left-color: var(--emerald); background: rgba(10, 42, 33, 0.45); }
+    .msg.speaking { box-shadow: 0 0 0 1px var(--cyan); }
+    .msg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .agent-tag { font-size: 11.5px; font-weight: 700; color: var(--cyan); }
+    .msg.warning .agent-tag { color: var(--amber); }
+    .msg.critical .agent-tag { color: #fca5a5; }
+    .msg.success .agent-tag { color: #6ee7b7; }
+    .msg-meta-right { display: flex; align-items: center; gap: 6px; }
+    .ts { font-size: 10.5px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+    .replay-btn {
+      background: transparent; border: none; color: var(--muted); cursor: pointer;
+      font-size: 12px; padding: 0 2px; line-height: 1;
+    }
+    .replay-btn:hover { color: var(--cyan); }
+
+    .copilot-box { border-top: 1px solid var(--border); padding-top: 10px; display: flex; gap: 6px; }
+    .copilot-box input { margin-bottom: 0; flex: 1; }
+
+    .badge {
+      padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+      background: rgba(56, 189, 248, 0.16); color: var(--cyan);
+    }
+    .badge.en_route { background: rgba(16, 185, 129, 0.2); color: var(--emerald); }
+    .badge.blocked { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+    .badge.staged { background: rgba(245, 158, 11, 0.22); color: var(--amber); }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(6px); z-index: 2000;
+      display: none; place-items: center; padding: 20px;
+    }
+    .modal-backdrop.show { display: grid; }
+    .modal-card {
+      width: min(680px, 95vw); max-height: 82vh; overflow-y: auto;
+      background: #0e1626; border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px;
+    }
+    .modal-pre {
+      white-space: pre-wrap; font-family: 'Inter', sans-serif; font-size: 13px;
+      line-height: 1.6; color: #e2e8f0; background: #080d18;
+      padding: 14px; border-radius: 10px; border: 1px solid var(--border); margin: 12px 0;
+    }
+
+    @media (max-width: 1100px) {
+      main { grid-template-columns: 1fr; overflow-y: auto; }
+      body { overflow: auto; height: auto; }
+      #map { height: 420px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">AS</div>
+      <div>
+        <h1>Aegis Swarm</h1>
+        <span>Emergency Relief Logistics</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <div class="status-pill"><span id="sse-dot" class="dot"></span><span id="sse-label">Ready</span></div>
+
+      <div class="voice-group">
+        <span class="btn btn-ghost btn-sm btn-active" style="border:none;cursor:default;" id="btn-voice" title="Live team audio is always enabled">🔊 Audio On</span>
+        <select id="voice-speed" title="Voice speed" onchange="updateVoiceSpeed()">
+          <option value="0.95">0.95x</option>
+          <option value="1.0" selected>1.0x</option>
+          <option value="1.1">1.1x</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" style="border:none;display:none;" id="btn-voice-stop" onclick="stopSpeaking()" title="Stop speaking">⏹</button>
+      </div>
+
+      <button class="btn btn-ghost btn-sm" id="btn-sitrep" onclick="openSitrep()" disabled>📄 Situation Report</button>
+      <button class="btn btn-ghost btn-sm" onclick="openSystemModal()">⚙️ System</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- LEFT SIDEBAR -->
+    <aside class="left-panel">
+      <div class="card">
+        <div class="section-title">Incident Setup</div>
+        <label for="region-select">City / Region</label>
+        <select id="region-select" onchange="switchRegion()"></select>
+
+        <label for="disaster-type">Emergency Type</label>
+        <select id="disaster-type">
+          <option value="flood">Flash Flood</option>
+          <option value="cyclone">Storm Surge</option>
+          <option value="wildfire">Wildfire</option>
+          <option value="earthquake">Earthquake</option>
+        </select>
+
+        <div class="supply-grid">
+          <div><label for="water">Water Bottles</label><input id="water" type="number" value="500" min="50" step="50" /></div>
+          <div><label for="meds">Medical Kits</label><input id="meds" type="number" value="80" min="10" step="10" /></div>
+          <div><label for="food">Food Rations</label><input id="food" type="number" value="200" min="50" step="50" /></div>
+          <div><label for="blankets">Blankets</label><input id="blankets" type="number" value="100" min="0" step="25" /></div>
+        </div>
+
+        <button id="btn-trigger" class="btn btn-primary" onclick="triggerDisaster()">Start Relief Mission</button>
+        <div id="map-hint" style="font-size:11px;color:var(--muted);margin-top:8px;text-align:center;">
+          Click anywhere on the map to set a custom location
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Active Units</div>
+
+        <div class="unit-card">
+          <div class="unit-img-wrap">
+            <img src="/assets/truck_unit.jpg" alt="Heavy Relief Truck" />
+            <div class="unit-overlay">
+              <span class="unit-title" id="card-truck-name">Aegis Heavy Truck #1</span>
+              <span class="badge" id="card-truck-status">READY</span>
+            </div>
+          </div>
+          <div class="unit-body">
+            <span id="card-truck-speed">0 km/h</span>
+            <span id="card-truck-fuel">Fuel 94%</span>
+          </div>
+        </div>
+
+        <div class="unit-card">
+          <div class="unit-img-wrap">
+            <img src="/assets/drone_unit.jpg" alt="Medical Cargo Drone" />
+            <div class="unit-overlay">
+              <span class="unit-title">Med-Lift Cargo Drone #5</span>
+              <span class="badge" id="card-drone-status">STANDBY</span>
+            </div>
+          </div>
+          <div class="unit-body">
+            <span>Medical Air Support</span>
+            <span id="card-drone-progress">0%</span>
+          </div>
+        </div>
+
+        <div class="unit-card">
+          <div class="unit-img-wrap">
+            <img src="/assets/warehouse_hub.jpg" alt="Supply Depot" />
+            <div class="unit-overlay">
+              <span class="unit-title" id="card-wh-name">Regional Supply Depots</span>
+              <span class="badge">3 HUBS</span>
+            </div>
+          </div>
+          <div class="unit-body">
+            <span id="card-wh-stock">Checking inventory...</span>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-ghost" onclick="resetDemo()">Reset Map & Inventory</button>
+    </aside>
+
+    <!-- CENTER MAP -->
+    <section class="center-stage">
+      <div class="top-bar">
+        <div class="steps-wrap">
+          <div class="step-chip" id="step-lead">Mission Lead</div>
+          <div class="step-chip" id="step-assess">Weather & Supply</div>
+          <div class="step-chip" id="step-route">Route Planner</div>
+          <div class="step-chip" id="step-approve">Approval</div>
+          <div class="step-chip" id="step-transit">En Route</div>
+        </div>
+        <div class="map-switcher">
+          <button class="btn btn-ghost btn-sm btn-active" onclick="setMapStyle('satellite', this)">Satellite</button>
+          <button class="btn btn-ghost btn-sm" onclick="setMapStyle('dark', this)">Dark</button>
+          <button class="btn btn-ghost btn-sm" onclick="setMapStyle('streets', this)">Streets</button>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi"><div class="k-label">Status</div><div class="k-val" id="kpi-phase" style="color:var(--cyan);">Ready</div></div>
+        <div class="kpi"><div class="k-label">Route & Arrival</div><div class="k-val" id="kpi-route">—</div></div>
+        <div class="kpi"><div class="k-label">Progress</div><div class="k-val" id="kpi-progress">0%</div></div>
+        <div class="kpi"><div class="k-label">Reroutes</div><div class="k-val" id="kpi-replans" style="color:var(--amber);">0</div></div>
+      </div>
+
+      <div id="map"></div>
+
+      <!-- Approval Banner -->
+      <div id="hitl-banner" class="floating-banner">
+        <h3 style="color:var(--amber);">Approval Required Before Departure</h3>
+        <p id="hitl-text">Fleet Dispatch has staged the truck on a safe bypass route.</p>
+        <div class="banner-actions">
+          <button class="btn btn-success" onclick="approveMission(true)">Approve & Dispatch Truck</button>
+          <button class="btn btn-ghost" style="max-width:120px;" onclick="approveMission(false)">Hold</button>
+        </div>
+      </div>
+
+      <!-- Roadblock Banner -->
+      <div id="roadblock-banner" class="floating-banner" style="border-color:rgba(239,68,68,0.6);">
+        <h3 style="color:#fca5a5;">Truck En Route</h3>
+        <p>Report a sudden roadblock ahead, or click anywhere on the map to mark a blocked road and reroute immediately.</p>
+        <div class="banner-actions">
+          <button class="btn btn-danger" onclick="simulateRoadblock()">Report Bridge Closure</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: TEAM COMMS -->
+    <aside class="right-panel">
+      <div class="section-title" style="margin:0;">
+        <span>Operations Team Chat</span>
+        <span id="voice-live-badge" class="badge" style="display:none;">🔊 Speaking</span>
+      </div>
+      <div id="transcript" class="transcript-list">
+        <div class="msg">
+          <div class="msg-head"><span class="agent-tag">Mission Lead</span><span class="ts">Ready</span></div>
+          All desks are standing by. Pick a region or click the map, then start a relief mission to coordinate response.
+        </div>
+      </div>
+
+      <div class="copilot-box">
+        <input id="copilot-input" type="text" placeholder="Ask Mission Lead a question..." onkeydown="if(event.key==='Enter') askCopilot()" />
+        <button class="btn btn-primary btn-sm" id="btn-ask" onclick="askCopilot()" disabled>Send</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- SITREP MODAL -->
+  <div id="sitrep-modal" class="modal-backdrop" onclick="if(event.target===this) closeModal('sitrep-modal')">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>Situation Report</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closeModal('sitrep-modal')">Close</button>
+      </div>
+      <div id="sitrep-meta" style="font-size:11.5px;color:var(--muted);margin-top:4px;"></div>
+      <div id="sitrep-body" class="modal-pre">Preparing report...</div>
+      <button class="btn btn-primary btn-sm" onclick="downloadSitrep()">Download Report (.md)</button>
+    </div>
+  </div>
+
+  <!-- SYSTEM MODAL -->
+  <div id="system-modal" class="modal-backdrop" onclick="if(event.target===this) closeModal('system-modal')">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>System Health & Architecture</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closeModal('system-modal')">Close</button>
+      </div>
+      <div id="sys-metrics" class="modal-pre" style="font-family:'JetBrains Mono',monospace;font-size:12px;">Loading...</div>
+    </div>
+  </div>
+
+  <script>
+    // 100% Free, Zero-API-Key Map Layers (No CartoDB)
+    const map = L.map('map', { zoomControl: true }).setView([17.4126, 78.4392], 12);
+
+    const TILE_LAYERS = {
+      satellite: L.layerGroup([
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri', maxZoom: 19
+        }),
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 19, opacity: 0.92
+        })
+      ]),
+      dark: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap', maxZoom: 19, className: 'dark-osm-tiles'
+      }),
+      streets: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap', maxZoom: 19
+      })
+    };
+    let currentTile = TILE_LAYERS.satellite.addTo(map);
+
+    function setMapStyle(style, btn) {
+      map.removeLayer(currentTile);
+      currentTile = TILE_LAYERS[style].addTo(map);
+      document.querySelectorAll('.map-switcher .btn').forEach(b => b.classList.remove('btn-active'));
+      if (btn) btn.classList.add('btn-active');
+    }
+
+    const staticLayer = L.layerGroup().addTo(map);
+    const missionLayer = L.layerGroup().addTo(map);
+
+    let regionsData = {};
+    let activeRegion = 'hyderabad';
+    let customTarget = null;
+    let activeMissionId = null;
+    let activePhase = null;
+    let eventSource = null;
+    let isServerless = false;
+    let stepTimer = null;
+    let lastSitrepText = '';
+
+    // =========================================================================
+    // ADVANCED NATURAL MULTI-VOICE AUDIO ENGINE (Web Speech + Warm Chime)
+    // =========================================================================
+    const voiceEnabled = true; // Audio is always on
+    let voiceSpeed = 1.0;
+    let spokenCount = 0;
+    let speechQueue = [];
+    let isSpeakingNow = false;
+    let rankedVoices = [];
+    let sharedAudioCtx = null;
+    let audioUnlocked = false;
+
+    function unlockAudioEngine() {
+      audioUnlocked = true;
+      loadBestVoices();
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+          if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume();
+        }
+      } catch (_) {}
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.resume(); } catch (_) {}
+      }
+      if (!isSpeakingNow && speechQueue.length) {
+        processSpeechQueue();
+      }
+    }
+    ['pointerdown', 'keydown', 'click'].forEach(evt => {
+      window.addEventListener(evt, unlockAudioEngine, { once: true, passive: true });
+    });
+
+    const VOICE_PREFERENCES = [
+      'Microsoft Aria Online', 'Microsoft Jenny Online', 'Microsoft Guy Online',
+      'Microsoft Andrew Online', 'Microsoft Emma Online', 'Microsoft Brian Online',
+      'Google US English', 'Google UK English Female', 'Google UK English Male',
+      'Samantha', 'Daniel', 'Karen', 'Moira', 'Alex', 'Zira', 'David'
+    ];
+
+    // Distinct natural tone profile per desk
+    const DESK_PROFILES = {
+      'Mission Lead':        { idx: 0, pitch: 1.00, rateOffset:  0.00 },
+      'Weather Desk':        { idx: 1, pitch: 1.05, rateOffset:  0.02 },
+      'Supply Ops':          { idx: 2, pitch: 0.96, rateOffset: -0.02 },
+      'Route Planner':       { idx: 3, pitch: 0.98, rateOffset:  0.03 },
+      'Fleet Dispatch':      { idx: 4, pitch: 0.92, rateOffset:  0.00 },
+      'Operations Director': { idx: 0, pitch: 1.00, rateOffset:  0.00 }
+    };
+
+    function loadBestVoices() {
+      if (!('speechSynthesis' in window)) return;
+      const all = window.speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+      if (!all.length) return;
+      all.sort((a, b) => {
+        const score = (v) => {
+          const i = VOICE_PREFERENCES.findIndex(p => v.name.includes(p));
+          if (i !== -1) return 1000 - i;
+          if (v.name.toLowerCase().includes('natural') || v.name.toLowerCase().includes('online')) return 500;
+          if (!v.localService) return 200;
+          return 0;
+        };
+        return score(b) - score(a);
+      });
+      rankedVoices = all;
+    }
+    if ('speechSynthesis' in window) {
+      loadBestVoices();
+      window.speechSynthesis.onvoiceschanged = loadBestVoices;
+    }
+
+    function normalizeForSpeech(text) {
+      return text
+        .replace(/km\/h/gi, 'kilometers per hour')
+        .replace(/\bkm\b/gi, 'kilometers')
+        .replace(/\bmm\/h\b/gi, 'millimeters per hour')
+        .replace(/\bETA\b/g, 'estimated arrival')
+        .replace(/\bmin\b/gi, 'minutes')
+        .replace(/#(\d+)/g, 'number $1')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function playSoftChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+        if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume();
+        const ctx = sharedAudioCtx;
+        const now = ctx.currentTime;
+        [523.25, 659.25].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.0001, now + i * 0.06);
+          gain.gain.exponentialRampToValueAtTime(0.025, now + i * 0.06 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.06 + 0.14);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.06);
+          osc.stop(now + i * 0.06 + 0.15);
+        });
+      } catch (_) {}
+    }
+
+    function setSpeakingUI(active, msgIndex = -1) {
+      document.getElementById('voice-live-badge').style.display = active ? 'inline-block' : 'none';
+      document.getElementById('btn-voice-stop').style.display = active ? 'inline-flex' : 'none';
+      document.querySelectorAll('.transcript-list .msg').forEach((el, idx) => {
+        el.classList.toggle('speaking', active && idx === msgIndex);
+      });
+    }
+
+    function processSpeechQueue() {
+      if (isSpeakingNow || !speechQueue.length || !('speechSynthesis' in window)) return;
+      const item = speechQueue.shift();
+      isSpeakingNow = true;
+      setSpeakingUI(true, item.index);
+
+      const profile = DESK_PROFILES[item.agent] || DESK_PROFILES['Mission Lead'];
+      const spokenText = `${item.agent} here. ${normalizeForSpeech(item.message)}`;
+      const utt = new SpeechSynthesisUtterance(spokenText);
+
+      if (rankedVoices.length) {
+        utt.voice = rankedVoices[profile.idx % Math.min(rankedVoices.length, 5)];
+      }
+      utt.pitch = profile.pitch;
+      utt.rate = Math.max(0.85, Math.min(1.25, voiceSpeed + profile.rateOffset));
+      utt.volume = 0.95;
+
+      utt.onend = () => {
+        isSpeakingNow = false;
+        setSpeakingUI(false);
+        if (speechQueue.length) setTimeout(processSpeechQueue, 320);
+      };
+      utt.onerror = (ev) => {
+        isSpeakingNow = false;
+        setSpeakingUI(false);
+        if (ev && ev.error === 'not-allowed' && !audioUnlocked) {
+          speechQueue.unshift(item);
+          return;
+        }
+        if (speechQueue.length) setTimeout(processSpeechQueue, 200);
+      };
+      window.speechSynthesis.speak(utt);
+    }
+
+    function enqueueSpeech(agent, message, index) {
+      if (!voiceEnabled || !('speechSynthesis' in window)) return;
+      if (agent === 'Operations Director') return;
+      speechQueue.push({ agent, message, index });
+      if (!isSpeakingNow) {
+        playSoftChime();
+        processSpeechQueue();
+      }
+    }
+
+    function replayMessage(idx) {
+      if (!('speechSynthesis' in window) || !lastTranscript[idx]) return;
+      stopSpeaking();
+      const m = lastTranscript[idx];
+      speechQueue.push({ agent: m.agent, message: m.message, index: idx });
+      playSoftChime();
+      processSpeechQueue();
+    }
+
+    function stopSpeaking() {
+      speechQueue = [];
+      isSpeakingNow = false;
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      setSpeakingUI(false);
+    }
+
+    // Audio stays enabled continuously; users can adjust speed or skip a line with Stop.
+
+    function updateVoiceSpeed() {
+      voiceSpeed = Number(document.getElementById('voice-speed').value) || 1.0;
+    }
+
+    let lastTranscript = [];
+
+    function svgIcon(color, label) {
+      return L.divIcon({
+        className: '',
+        html: `<div style="background:${color};color:#020617;font-weight:700;font-size:11px;padding:4px 8px;border-radius:8px;border:2px solid #fff;box-shadow:0 2px 12px rgba(0,0,0,0.55);white-space:nowrap;">${label}</div>`,
+        iconAnchor: [16, 14]
+      });
+    }
+
+    map.on('click', async (e) => {
+      const lat = Number(e.latlng.lat.toFixed(5));
+      const lon = Number(e.latlng.lng.toFixed(5));
+      if (activeMissionId && activePhase === 'dispatched') {
+        await simulateRoadblock({ lat, lon }, 'Road Closure');
+        return;
+      }
+      if (!activeMissionId) {
+        customTarget = { lat, lon };
+        missionLayer.clearLayers();
+        L.marker([lat, lon], { icon: svgIcon('#f59e0b', `Selected Location`) }).addTo(missionLayer);
+      }
+    });
+
+    async function initApp() {
+      const [regRes, health] = await Promise.all([
+        fetch('/api/regions').then(r => r.json()),
+        fetch('/health').then(r => r.json())
+      ]);
+      regionsData = regRes.regions;
+      activeRegion = regRes.active_region;
+      isServerless = Boolean(health.serverless);
+
+      const sel = document.getElementById('region-select');
+      sel.innerHTML = Object.entries(regionsData).map(([k, v]) =>
+        `<option value="${k}" ${k === activeRegion ? 'selected' : ''}>${v.label}</option>`
+      ).join('');
+
+      map.setView(regionsData[activeRegion].center, 12);
+      await refreshWarehouses();
+    }
+
+    async function refreshWarehouses() {
+      const whs = await fetch('/api/inventory').then(r => r.json());
+      staticLayer.clearLayers();
+      let totalWater = 0, totalMeds = 0;
+      whs.forEach(w => {
+        totalWater += (w.inventory.water_bottles || 0);
+        totalMeds += (w.inventory.medical_kits || 0);
+        L.marker([w.lat, w.lon], { icon: svgIcon('#38bdf8', w.name.split(' ')[0] + ' Depot') })
+          .bindPopup(`<b>${w.name}</b><br>Water: ${w.inventory.water_bottles} · Medical Kits: ${w.inventory.medical_kits}`)
+          .addTo(staticLayer);
+      });
+      document.getElementById('card-wh-stock').textContent = `${totalWater} water · ${totalMeds} medical kits`;
+    }
+
+    async function switchRegion() {
+      const key = document.getElementById('region-select').value;
+      const res = await fetch(`/api/regions/${key}/activate`, { method: 'POST' }).then(r => r.json());
+      activeRegion = res.active_region;
+      customTarget = null;
+      clearMissionUI();
+      map.setView(res.spec.center, 12);
+      await refreshWarehouses();
+    }
+
+    function updatePipeline(phase) {
+      const ids = ['step-lead', 'step-assess', 'step-route', 'step-approve', 'step-transit'];
+      ids.forEach(id => document.getElementById(id).className = 'step-chip');
+      if (!phase) return;
+      document.getElementById('step-lead').classList.add('done');
+      document.getElementById('step-assess').classList.add('done');
+      document.getElementById('step-route').classList.add('done');
+      if (phase === 'awaiting_human_approval') {
+        document.getElementById('step-approve').classList.add('waiting');
+      } else if (phase === 'dispatched' || phase === 'replanning') {
+        document.getElementById('step-approve').classList.add('done');
+        document.getElementById('step-transit').classList.add('active');
+      } else if (phase === 'completed') {
+        document.getElementById('step-approve').classList.add('done');
+        document.getElementById('step-transit').classList.add('done');
+      }
+    }
+
+    function formatPhase(p) {
+      const labels = {
+        awaiting_human_approval: 'Awaiting Approval',
+        dispatched: 'En Route',
+        replanning: 'Rerouting',
+        completed: 'Delivered',
+        aborted: 'On Hold'
+      };
+      return labels[p] || p.replaceAll('_', ' ');
+    }
+
+    function renderMission(m) {
+      missionLayer.clearLayers();
+      activePhase = m.phase;
+      updatePipeline(m.phase);
+
+      document.getElementById('kpi-phase').textContent = formatPhase(m.phase);
+      document.getElementById('kpi-route').textContent = m.route ? `${m.route.distance_km} km · ${Math.round(m.route.eta_minutes)} min` : '—';
+      document.getElementById('kpi-progress').textContent = m.dispatch ? `${m.dispatch.progress_pct}%` : '0%';
+      document.getElementById('kpi-replans').textContent = m.replan_count;
+      document.getElementById('map-hint').textContent =
+        m.phase === 'dispatched'
+          ? 'Click anywhere on the map to mark a blocked road'
+          : 'Click anywhere on the map to set a custom location';
+
+      document.getElementById('btn-sitrep').disabled = false;
+      document.getElementById('btn-ask').disabled = false;
+
+      if (m.dispatch) {
+        document.getElementById('card-truck-name').textContent = m.dispatch.vehicle_name;
+        const tBadge = document.getElementById('card-truck-status');
+        tBadge.textContent = m.dispatch.status.replaceAll('_', ' ').toUpperCase();
+        tBadge.className = `badge ${m.dispatch.status}`;
+        document.getElementById('card-truck-speed').textContent = `${m.dispatch.status === 'en_route' ? m.dispatch.speed_kmh : 0} km/h`;
+        document.getElementById('card-truck-fuel').textContent = `Fuel ${m.dispatch.fuel_pct}%`;
+
+        const dBadge = document.getElementById('card-drone-status');
+        if (m.dispatch.drone_support_vehicle_id) {
+          dBadge.textContent = 'AIRBORNE';
+          dBadge.className = 'badge en_route';
+          document.getElementById('card-drone-progress').textContent = `${m.dispatch.drone_progress_pct}%`;
+        } else {
+          dBadge.textContent = 'STANDBY';
+          dBadge.className = 'badge';
+          document.getElementById('card-drone-progress').textContent = '0%';
+        }
+      }
+      if (m.inventory) document.getElementById('card-wh-name').textContent = m.inventory.warehouse_name;
+
+      document.getElementById('hitl-banner').classList.toggle('show', m.phase === 'awaiting_human_approval');
+      document.getElementById('roadblock-banner').classList.toggle('show', m.phase === 'dispatched');
+      if (m.dispatch && m.route) {
+        document.getElementById('hitl-text').textContent =
+          `${m.dispatch.vehicle_name} is loaded and ready on a ${m.route.distance_km} km safe bypass (${Math.round(m.route.eta_minutes)} minutes to arrival).`;
+      }
+
+      const t = m.alert.target_location;
+      L.marker([t.lat, t.lon], { icon: svgIcon('#ef4444', m.alert.zone_name) }).addTo(missionLayer);
+
+      if (m.weather) {
+        L.polygon(m.weather.safe_zone_polygon.map(p => [p.lat, p.lon]), {
+          color: '#10b981', weight: 1.5, dashArray: '6 6', fillOpacity: 0.08
+        }).addTo(missionLayer);
+        L.polygon(m.weather.danger_polygon.map(p => [p.lat, p.lon]), {
+          color: '#ef4444', weight: 2, fillColor: '#ef4444', fillOpacity: 0.32
+        }).bindTooltip(`Hazard Zone: ${m.weather.condition}`).addTo(missionLayer);
+      }
+
+      (m.roadblocks || []).forEach(r => {
+        if (r.polygon && r.polygon.length) {
+          L.polygon(r.polygon.map(p => [p.lat, p.lon]), {
+            color: '#f97316', weight: 2, fillColor: '#f97316', fillOpacity: 0.42
+          }).addTo(missionLayer);
+        }
+        L.marker([r.location.lat, r.location.lon], { icon: svgIcon('#f97316', r.name) }).addTo(missionLayer);
+      });
+
+      (m.previous_routes || []).forEach(old => {
+        L.polyline(old.waypoints.map(p => [p.lat, p.lon]), {
+          color: '#94a3b8', weight: 3, dashArray: '8 8', opacity: 0.7
+        }).addTo(missionLayer);
+      });
+
+      if (m.route) {
+        const line = L.polyline(m.route.waypoints.map(p => [p.lat, p.lon]), {
+          color: '#38bdf8', weight: 5, opacity: 0.96
+        }).addTo(missionLayer);
+        if (m.phase === 'awaiting_human_approval') map.fitBounds(line.getBounds().pad(0.25));
+      }
+
+      if (m.dispatch && m.dispatch.drone_position && m.inventory) {
+        const wh = m.inventory.warehouse_location;
+        L.polyline([[wh.lat, wh.lon], [t.lat, t.lon]], {
+          color: '#a78bfa', weight: 2.5, dashArray: '5 8', opacity: 0.9
+        }).addTo(missionLayer);
+        L.marker([m.dispatch.drone_position.lat, m.dispatch.drone_position.lon], {
+          icon: svgIcon('#a78bfa', `Drone ${m.dispatch.drone_progress_pct}%`)
+        }).addTo(missionLayer);
+      }
+
+      if (m.dispatch) {
+        const pos = m.dispatch.current_position;
+        L.marker([pos.lat, pos.lon], {
+          icon: svgIcon('#10b981', `Truck ${m.dispatch.progress_pct}%`)
+        }).addTo(missionLayer);
+      }
+
+      // Render natural team chat + queue new messages for voice
+      lastTranscript = m.transcript;
+      const box = document.getElementById('transcript');
+      box.innerHTML = m.transcript.map((msg, idx) => `
+        <div class="msg ${msg.severity}">
+          <div class="msg-head">
+            <span class="agent-tag">${msg.agent}</span>
+            <div class="msg-meta-right">
+              <span class="ts">${msg.timestamp}</span>
+              <button class="replay-btn" onclick="replayMessage(${idx})" title="Play voice">🔊</button>
+            </div>
+          </div>
+          <div>${msg.message}</div>
+        </div>
+      `).join('');
+      box.scrollTop = box.scrollHeight;
+
+      if (m.transcript.length > spokenCount) {
+        for (let i = spokenCount; i < m.transcript.length; i++) {
+          enqueueSpeech(m.transcript[i].agent, m.transcript[i].message, i);
+        }
+        spokenCount = m.transcript.length;
+      }
+
+      if (isServerless && m.phase === 'dispatched') {
+        if (!stepTimer) {
+          stepTimer = setInterval(async () => {
+            if (!activeMissionId) return;
+            const updated = await fetch(`/api/missions/${activeMissionId}/step`, { method: 'POST' }).then(r => r.json());
+            renderMission(updated);
+            if (updated.phase !== 'dispatched') { clearInterval(stepTimer); stepTimer = null; }
+          }, 3000);
+        }
+      } else if (m.phase !== 'dispatched' && stepTimer) {
+        clearInterval(stepTimer); stepTimer = null;
+      }
+      refreshWarehouses();
+    }
+
+    function connectSSE(missionId) {
+      if (isServerless) {
+        document.getElementById('sse-dot').classList.add('live');
+        document.getElementById('sse-label').textContent = 'Live';
+        return;
+      }
+      if (eventSource) eventSource.close();
+      eventSource = new EventSource(`/api/stream/${missionId}`);
+      eventSource.onopen = () => {
+        document.getElementById('sse-dot').classList.add('live');
+        document.getElementById('sse-label').textContent = 'Live';
+      };
+      eventSource.onmessage = (e) => renderMission(JSON.parse(e.data));
+      eventSource.onerror = () => {
+        document.getElementById('sse-dot').classList.remove('live');
+        document.getElementById('sse-label').textContent = 'Reconnecting...';
+      };
+    }
+
+    async function triggerDisaster() {
+      unlockAudioEngine();
+      const btn = document.getElementById('btn-trigger');
+      btn.disabled = true;
+      btn.textContent = 'Coordinating team...';
+      stopSpeaking();
+      spokenCount = 0;
+      try {
+        const reg = regionsData[activeRegion];
+        const dtype = document.getElementById('disaster-type').value;
+        const target = customTarget || { lat: reg.default_target.lat, lon: reg.default_target.lon };
+        const zone = customTarget ? 'Selected Incident Zone' : reg.default_target.zone;
+        const payload = {
+          title: `${dtype.charAt(0).toUpperCase() + dtype.slice(1)} Response — ${zone}`,
+          disaster_type: dtype,
+          zone_name: zone,
+          region: activeRegion,
+          target_location: target,
+          required_supplies: {
+            water_bottles: Number(document.getElementById('water').value),
+            medical_kits: Number(document.getElementById('meds').value),
+            food_rations: Number(document.getElementById('food').value),
+            blankets: Number(document.getElementById('blankets').value),
+          }
+        };
+        const mission = await fetch('/api/missions/trigger', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).then(r => r.json());
+        activeMissionId = mission.mission_id;
+        renderMission(mission);
+        connectSSE(activeMissionId);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Start Relief Mission';
+      }
+    }
+
+    async function approveMission(approved) {
+      if (!activeMissionId) return;
+      const updated = await fetch(`/api/missions/${activeMissionId}/approve`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          approved,
+          operator_note: approved ? 'Route looks good — cleared for departure.' : 'Holding dispatch for review.'
+        })
+      }).then(r => r.json());
+      renderMission(updated);
+    }
+
+    async function simulateRoadblock(customLoc = null, label = 'Bridge Closure') {
+      if (!activeMissionId) return;
+      const body = { name: label, radius_km: 0.45 };
+      if (customLoc) body.location = customLoc;
+      const updated = await fetch(`/api/missions/${activeMissionId}/roadblock`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(r => r.json());
+      renderMission(updated);
+    }
+
+    async function askCopilot() {
+      unlockAudioEngine();
+      const inp = document.getElementById('copilot-input');
+      const q = inp.value.trim();
+      if (!q || !activeMissionId) return;
+      inp.value = '';
+      document.getElementById('btn-ask').disabled = true;
+      try {
+        await fetch(`/api/missions/${activeMissionId}/ask`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: q })
+        });
+        const snap = await fetch(`/api/missions/${activeMissionId}`).then(r => r.json());
+        renderMission(snap);
+      } finally {
+        document.getElementById('btn-ask').disabled = false;
+      }
+    }
+
+    async function openSitrep() {
+      if (!activeMissionId) return;
+      document.getElementById('sitrep-modal').classList.add('show');
+      document.getElementById('sitrep-body').textContent = 'Preparing situation report...';
+      const data = await fetch(`/api/missions/${activeMissionId}/sitrep`).then(r => r.json());
+      lastSitrepText = data.report_markdown;
+      document.getElementById('sitrep-meta').textContent = `Incident ${data.mission_id}`;
+      document.getElementById('sitrep-body').textContent = data.report_markdown;
+    }
+
+    async function openSystemModal() {
+      document.getElementById('system-modal').classList.add('show');
+      const m = await fetch('/metrics').then(r => r.json());
+      document.getElementById('sys-metrics').textContent = JSON.stringify(m, null, 2);
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+    function downloadSitrep() {
+      const blob = new Blob([lastSitrepText], { type: 'text/markdown' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `aegis-situation-report-${activeMissionId || 'brief'}.md`;
+      a.click();
+    }
+
+    function clearMissionUI() {
+      if (eventSource) { eventSource.close(); eventSource = null; }
+      if (stepTimer) { clearInterval(stepTimer); stepTimer = null; }
+      stopSpeaking();
+      activeMissionId = null;
+      activePhase = null;
+      spokenCount = 0;
+      lastTranscript = [];
+      missionLayer.clearLayers();
+      document.getElementById('sse-dot').classList.remove('live');
+      document.getElementById('sse-label').textContent = 'Ready';
+      document.getElementById('kpi-phase').textContent = 'Ready';
+      document.getElementById('kpi-route').textContent = '—';
+      document.getElementById('kpi-progress').textContent = '0%';
+      document.getElementById('kpi-replans').textContent = '0';
+      document.getElementById('hitl-banner').classList.remove('show');
+      document.getElementById('roadblock-banner').classList.remove('show');
+      document.getElementById('btn-sitrep').disabled = true;
+      document.getElementById('btn-ask').disabled = true;
+      updatePipeline(null);
+    }
+
+    async function resetDemo() {
+      await fetch('/api/reset', { method: 'POST' });
+      customTarget = null;
+      clearMissionUI();
+      document.getElementById('transcript').innerHTML = `<div class="msg"><div class="msg-head"><span class="agent-tag">Mission Lead</span><span class="ts">Ready</span></div>Map and depot inventory have been reset. Ready for the next incident.</div>`;
+      await refreshWarehouses();
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
